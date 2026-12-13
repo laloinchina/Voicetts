@@ -34,32 +34,48 @@ function makeProgress() {
   };
 }
 
-async function load(engine) {
-  // engine: 'auto' | 'webgpu' | 'wasm'
-  let device = 'wasm';
-  if (engine === 'webgpu') {
-    device = (await hasWebGPU()) ? 'webgpu' : 'wasm';
-  }
-  const dtype = device === 'webgpu' ? 'fp32' : 'q8';
-  const key = `${device}/${dtype}`;
-  if (tts && loadedEngine === key) {
-    postMessage({ type: 'ready', device, dtype });
-    return;
-  }
+async function tryLoad(device, dtype) {
   postMessage({ type: 'loading', device, dtype });
-  try {
-    tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype, device, progress_callback: makeProgress() });
-  } catch (err) {
-    if (device !== 'webgpu') throw err;
-    // Fall back to the CPU engine if the graphics engine fails.
-    postMessage({ type: 'loading', device: 'wasm', dtype: 'q8', fallback: true });
-    tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: 'q8', device: 'wasm', progress_callback: makeProgress() });
-    loadedEngine = 'wasm/q8';
-    postMessage({ type: 'ready', device: 'wasm', dtype: 'q8' });
+  const model = await KokoroTTS.from_pretrained(MODEL_ID, { dtype, device, progress_callback: makeProgress() });
+  // Quick check that the engine really produces sound before we trust it.
+  const test = await model.generate('Hi.', { voice: 'af_heart' });
+  const peak = test.audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (!Number.isFinite(peak) || peak < 0.001) throw new Error('engine produced silence');
+  return model;
+}
+
+/**
+ * engine: 'webgpu' | 'wasm'. quality: 'high' (full model) | 'standard' (compressed).
+ * Falls back step by step if the device can't run the chosen setup.
+ */
+async function load(engine, quality) {
+  const dtype = quality === 'standard' ? 'q8' : 'fp32';
+  const attempts = [];
+  if (engine === 'webgpu' && (await hasWebGPU())) attempts.push(['webgpu', dtype]);
+  attempts.push(['wasm', dtype]);
+  if (dtype !== 'q8') attempts.push(['wasm', 'q8']);
+
+  const wanted = attempts.map(([d, t]) => `${d}/${t}`);
+  if (tts && wanted.includes(loadedEngine)) {
+    const [device, dt] = loadedEngine.split('/');
+    postMessage({ type: 'ready', device, dtype: dt });
     return;
   }
-  loadedEngine = key;
-  postMessage({ type: 'ready', device, dtype });
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const [device, dt] = attempts[i];
+    try {
+      if (i > 0) postMessage({ type: 'fallback', device, dtype: dt });
+      tts = await tryLoad(device, dt);
+      loadedEngine = `${device}/${dt}`;
+      postMessage({ type: 'ready', device, dtype: dt });
+      return;
+    } catch (err) {
+      lastErr = err;
+      tts = null;
+    }
+  }
+  throw lastErr;
 }
 
 /** Split text into sentences, then break very long sentences at pauses. */
@@ -107,7 +123,7 @@ async function generate({ text, voice, speed }) {
 self.addEventListener('message', async (e) => {
   const msg = e.data;
   try {
-    if (msg.type === 'load') await load(msg.engine);
+    if (msg.type === 'load') await load(msg.engine, msg.quality);
     else if (msg.type === 'generate') await generate(msg);
     else if (msg.type === 'cancel') cancelled = true;
   } catch (err) {

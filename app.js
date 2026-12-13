@@ -5,14 +5,12 @@ const DEFAULT_VOICE = 'af_heart';
 // Voices shown in the menu, best sounding first in each group.
 const VOICES = [
   { group: 'American English, female', items: [
-    ['af_heart', 'Heart (most natural)'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole (soft)'],
-    ['af_sarah', 'Sarah'], ['af_kore', 'Kore'], ['af_aoede', 'Aoede'], ['af_nova', 'Nova'], ['af_sky', 'Sky'] ] },
+    ['af_heart', 'Heart (most natural)'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole (soft, close mic)'],
+    ['af_sarah', 'Sarah'], ['af_kore', 'Kore'], ['af_aoede', 'Aoede'] ] },
   { group: 'American English, male', items: [
-    ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['am_puck', 'Puck'], ['am_echo', 'Echo'], ['am_eric', 'Eric'], ['am_onyx', 'Onyx'] ] },
-  { group: 'British English, female', items: [
-    ['bf_emma', 'Emma'], ['bf_isabella', 'Isabella'], ['bf_alice', 'Alice'], ['bf_lily', 'Lily'] ] },
-  { group: 'British English, male', items: [
-    ['bm_george', 'George'], ['bm_fable', 'Fable'], ['bm_daniel', 'Daniel'], ['bm_lewis', 'Lewis'] ] },
+    ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['am_puck', 'Puck'] ] },
+  { group: 'British English', items: [
+    ['bf_emma', 'Emma (female)'], ['bm_george', 'George (male)'], ['bm_fable', 'Fable (male)'] ] },
 ];
 const STORAGE_KEY = 'tts-settings-v1';
 // ===========================================
@@ -20,7 +18,7 @@ const STORAGE_KEY = 'tts-settings-v1';
 const $ = (id) => document.getElementById(id);
 const els = {
   text: $('text'), count: $('count'), clear: $('clear'), voice: $('voice'), speed: $('speed'),
-  speedVal: $('speedVal'), engine: $('engine'), gap: $('gap'), speak: $('speak'), stop: $('stop'),
+  speedVal: $('speedVal'), quality: $('quality'), engine: $('engine'), gap: $('gap'), speak: $('speak'), stop: $('stop'),
   status: $('status'), progress: $('progress'), result: $('result'), player: $('player'),
   download: $('download'), share: $('share'), resultInfo: $('resultInfo'),
 };
@@ -42,6 +40,7 @@ function loadSettings() {
     if (!els.voice.value) els.voice.value = DEFAULT_VOICE;
     if (s.speed) els.speed.value = s.speed;
     if (s.engine) els.engine.value = s.engine;
+    if (s.quality) els.quality.value = s.quality;
     if (s.gap) els.gap.value = s.gap;
   } catch { els.voice.value = DEFAULT_VOICE; }
 }
@@ -49,7 +48,7 @@ function saveSettings() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       text: els.text.value, voice: els.voice.value, speed: els.speed.value,
-      engine: els.engine.value, gap: els.gap.value,
+      engine: els.engine.value, quality: els.quality.value, gap: els.gap.value,
     }));
   } catch { /* storage full or blocked */ }
 }
@@ -59,7 +58,7 @@ function updateMeta() {
 }
 loadSettings();
 updateMeta();
-for (const el of [els.text, els.voice, els.speed, els.engine, els.gap]) {
+for (const el of [els.text, els.voice, els.speed, els.quality, els.engine, els.gap]) {
   el.addEventListener('input', () => { updateMeta(); saveSettings(); });
 }
 els.clear.addEventListener('click', () => { els.text.value = ''; updateMeta(); saveSettings(); els.text.focus(); });
@@ -77,15 +76,11 @@ function setProgress(value, max = 100) {
 }
 const mb = (b) => (b / 1048576).toFixed(0);
 
-// Phones and tablets get the smaller model; desktops with WebGPU get the larger one.
-function isMobile() {
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-}
+// Automatic uses the graphics card when the browser offers WebGPU, otherwise the standard engine.
 function resolveEngine() {
   const choice = els.engine.value;
   if (choice !== 'auto') return choice;
-  return !isMobile() && 'gpu' in navigator ? 'webgpu' : 'wasm';
+  return 'gpu' in navigator ? 'webgpu' : 'wasm';
 }
 
 // ---- Worker ----
@@ -95,7 +90,8 @@ let chunks = [];
 let sampleRate = 24000;
 let total = 0;
 let currentUrl = null;
-let pending = null; // generation request waiting for the model to load
+let pending = null;
+let loadedInfo = null; // generation request waiting for the model to load
 
 function ensureWorker() {
   if (worker) return worker;
@@ -112,10 +108,13 @@ function onWorkerMessage(e) {
   const m = e.data;
   switch (m.type) {
     case 'loading':
-      setStatus(m.fallback
-        ? 'The graphics engine did not work here, switching to the standard engine...'
-        : `Loading the voice model (${m.device === 'webgpu' ? 'graphics card' : 'standard'} engine). The first time can take a minute...`);
+      setStatus(`Loading the ${m.dtype === 'fp32' ? 'high quality' : 'standard'} voice model (${m.device === 'webgpu' ? 'graphics card' : 'standard'} engine). The first time can take a minute...`);
       setProgress(0);
+      break;
+    case 'fallback':
+      setStatus(m.dtype === 'q8'
+        ? 'This device could not run the high quality model, so I switched to the standard one...'
+        : 'The graphics engine did not work here, so I switched to the standard engine...');
       break;
     case 'load-progress':
       if (m.total) {
@@ -124,6 +123,7 @@ function onWorkerMessage(e) {
       }
       break;
     case 'ready':
+      loadedInfo = m;
       if (pending) { const p = pending; pending = null; worker.postMessage({ type: 'generate', ...p }); }
       break;
     case 'start':
@@ -175,7 +175,8 @@ function buildResult(partial = false) {
   lastBlob = { blob, name };
   const canShare = navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'audio/wav' })] });
   els.share.classList.toggle('hidden', !canShare);
-  setStatus(partial ? 'Stopped early. What was made so far is ready below.' : 'Done. Press play or download the WAV file.', 'ok');
+  const q = loadedInfo && loadedInfo.dtype === 'fp32' ? 'high quality' : 'standard';
+  setStatus(partial ? 'Stopped early. What was made so far is ready below.' : `Done (${q} model). Press play or download the WAV file.`, 'ok');
   els.player.play().catch(() => { /* autoplay blocked; user can press play */ });
 }
 let lastBlob = null;
@@ -199,7 +200,7 @@ els.speak.addEventListener('click', () => {
   els.speak.textContent = 'Working...';
   els.stop.classList.remove('hidden');
   pending = { text, voice: els.voice.value, speed: Number(els.speed.value) };
-  ensureWorker().postMessage({ type: 'load', engine: resolveEngine() });
+  ensureWorker().postMessage({ type: 'load', engine: resolveEngine(), quality: els.quality.value });
 });
 
 els.stop.addEventListener('click', () => {

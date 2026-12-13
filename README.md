@@ -8,7 +8,7 @@ It uses the [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model 
 
 1. Open the page (GitHub Pages link in the repo's About section once Pages is on).
 2. Type or paste text, pick a voice and speed.
-3. Press **Generate speech**. The first time, the browser downloads the voice model once (about 90 MB on phones, about 330 MB on desktops with WebGPU) and keeps it cached.
+3. Press **Generate speech**. The first time, the browser downloads the voice model once (about 330 MB with High quality, or about 90 MB with Standard) and keeps it cached.
 4. Press play, **Download WAV**, or **Share** (on phones).
 
 The WAV is 24 kHz, 16-bit, mono. Long text is split into sentences, generated one at a time, and joined with a short pause (Advanced > Pause between sentences).

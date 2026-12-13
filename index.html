@@ -87,6 +87,24 @@
       </div>
     </div>
 
+    <div class="row">
+      <div>
+        <label for="quality">Quality</label>
+        <select id="quality">
+          <option value="high" selected>High (full model, about 330 MB once)</option>
+          <option value="standard">Standard (smaller, faster, about 90 MB once)</option>
+        </select>
+      </div>
+      <div>
+        <label for="gap">Pause between sentences</label>
+        <select id="gap">
+          <option value="0.05">Short</option>
+          <option value="0.15" selected>Normal</option>
+          <option value="0.35">Long</option>
+        </select>
+      </div>
+    </div>
+
     <details>
       <summary>Advanced</summary>
       <div class="row">
@@ -94,16 +112,8 @@
           <label for="engine">Engine</label>
           <select id="engine">
             <option value="auto">Automatic</option>
-            <option value="webgpu">Graphics card (WebGPU, best quality, ~330 MB first time)</option>
-            <option value="wasm">Standard (works everywhere, ~90 MB first time)</option>
-          </select>
-        </div>
-        <div>
-          <label for="gap">Pause between sentences</label>
-          <select id="gap">
-            <option value="0.05">Short</option>
-            <option value="0.15" selected>Normal</option>
-            <option value="0.35">Long</option>
+            <option value="webgpu">Graphics card (WebGPU, faster)</option>
+            <option value="wasm">Standard (works everywhere)</option>
           </select>
         </div>
       </div>
