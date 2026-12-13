@@ -142,6 +142,26 @@
     The first run downloads the voice model once; after that it loads from your browser's cache.
   </footer>
 </main>
-<script type="module" src="app.js"></script>
+<script>
+  // Shows any script error on the page, so problems are visible on a phone.
+  (function () {
+    function show(msg) {
+      var el = document.getElementById('status');
+      if (el) { el.textContent = msg; el.className = 'status error'; }
+    }
+    window.addEventListener('error', function (e) {
+      show('Page error: ' + (e.message || 'unknown') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      show('Page error: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+    });
+    setTimeout(function () {
+      if (!window.__ttsStarted) {
+        show('The page script did not start. Please send Claude this line: ' + navigator.userAgent);
+      }
+    }, 5000);
+  })();
+</script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

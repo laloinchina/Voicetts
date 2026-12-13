@@ -1,5 +1,5 @@
 // Runs the Kokoro voice model off the main thread so the page stays responsive.
-import { KokoroTTS, TextSplitterStream } from './vendor/kokoro.web.js';
+import { KokoroTTS, TextSplitterStream } from './vendor/kokoro.web.js?v=3';
 
 // ===== Settings you may want to change =====
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';

@@ -1,4 +1,5 @@
-import { joinChunks, encodeWav } from './wav.js';
+import { joinChunks, encodeWav } from './wav.js?v=3';
+window.__ttsStarted = true;
 
 // ===== Settings you may want to change =====
 const DEFAULT_VOICE = 'af_heart';
@@ -59,7 +60,7 @@ function updateMeta() {
 loadSettings();
 updateMeta();
 for (const el of [els.text, els.voice, els.speed, els.quality, els.engine, els.gap]) {
-  el.addEventListener('input', () => { updateMeta(); saveSettings(); });
+  if (el) el.addEventListener('input', () => { updateMeta(); saveSettings(); });
 }
 els.clear.addEventListener('click', () => { els.text.value = ''; updateMeta(); saveSettings(); els.text.focus(); });
 
@@ -95,7 +96,7 @@ let loadedInfo = null; // generation request waiting for the model to load
 
 function ensureWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./worker.js?v=3', import.meta.url), { type: 'module' });
   worker.addEventListener('message', onWorkerMessage);
   worker.addEventListener('error', (e) => {
     finish();
